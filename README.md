@@ -225,6 +225,45 @@ saving) rather than overlaying black.
 
 ---
 
+## 3b. x86 Ubuntu kiosk setup (alternative hardware)
+
+The app is just Node + a Chromium kiosk, so it runs the same on an old x86 PC
+(an all-in-one, a NUC, a laptop) under **Ubuntu Desktop**. It's the *same repo* —
+both a Pi and an Ubuntu box can run it off `master` and both auto-update, so
+they stay identical. Only the installer differs (apt/Chromium packaging,
+GNOME/Wayland screen-blanking, and display-manager auto-login).
+
+```bash
+# On the Ubuntu machine (Ubuntu Desktop, GNOME):
+git clone https://github.com/JoeAWagner/family-calendar.git ~/family-calendar
+cd ~/family-calendar
+cp .env.example .env     # fill in Google creds etc. (and copy token.json over)
+./setup-kiosk-ubuntu.sh
+sudo reboot
+```
+
+What `setup-kiosk-ubuntu.sh` does (mirrors the Pi setup):
+- installs Node 20 (NodeSource), Chromium, and the color-emoji font
+- runs the **identical** `familycal` systemd service (with the boot guard) and
+  the daily 04:00 auto-update timer
+- grants the same passwordless sudo for the Settings buttons (Check for updates,
+  Reboot, Restart Wi-Fi — Ubuntu Desktop uses NetworkManager, so that works too)
+- enables **auto-login** (GDM) and installs a GNOME autostart entry that runs
+  `kiosk-ubuntu.sh`, which disables screen blanking via `gsettings` (Wayland or
+  X11) and launches Chromium fullscreen at `http://localhost:3000`
+
+Notes:
+- There's **no mmWave radar or hardware backlight** on a PC, so presence-based
+  waking falls back to the idle timer and the on-screen software dimmer — the
+  app handles that automatically.
+- Chromium on Ubuntu is usually a snap; the launcher also picks up Google Chrome
+  (`google-chrome`) if you install the `.deb`, which some prefer for kiosks.
+- Photos: the Mac sync (`mac-sync/`) rsyncs to one host. To feed both walls, add
+  the Ubuntu box as a second target (copy the sync line and point it at the Ubuntu
+  machine's `~/family-calendar/photos/shared/`), or just copy photos to each.
+
+---
+
 ## 4. Auto-update from GitHub
 
 `setup-kiosk.sh` installs a **daily timer** (04:00) that runs `update.sh`:
