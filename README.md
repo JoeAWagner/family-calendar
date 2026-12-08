@@ -253,9 +253,15 @@ What `setup-kiosk-ubuntu.sh` does (mirrors the Pi setup):
   X11) and launches Chromium fullscreen at `http://localhost:3000`
 
 Notes:
-- There's **no mmWave radar or hardware backlight** on a PC, so presence-based
-  waking falls back to the idle timer and the on-screen software dimmer — the
-  app handles that automatically.
+- **mmWave radar works here too** via a USB-TTL (UART→USB) adapter: wire the
+  LD2450 to the adapter (radar TX → adapter RX, radar RX → adapter TX, 5V, GND),
+  plug it in, and run `./setup-radar.sh` — `radar.py` auto-detects `/dev/ttyUSB0`.
+  The only gap is powering the **monitor** fully off when the room empties:
+  GNOME/Wayland has no simple DPMS CLI, so the screen blacks out via the software
+  overlay instead. For a true monitor sleep, pick **"Ubuntu on Xorg"** at the
+  login screen (gear icon) — then radar.py's `xset dpms force off` fallback works.
+- Without the radar, presence-based waking falls back to the idle timer and the
+  on-screen software dimmer automatically — no config needed.
 - Chromium on Ubuntu is usually a snap; the launcher also picks up Google Chrome
   (`google-chrome`) if you install the `.deb`, which some prefer for kiosks.
 - Photos: the Mac sync (`mac-sync/`) rsyncs to one host. To feed both walls, add

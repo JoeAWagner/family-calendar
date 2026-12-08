@@ -31,9 +31,14 @@ echo "   user    : $TARGET_USER"
 echo "   port    : $RADAR_PORT"
 echo ""
 
-echo "==> Installing pyserial + wlr-randr (for display power-off)…"
+echo "==> Installing pyserial (+ wlr-randr for display power-off where available)…"
 sudo apt-get update -qq
-sudo apt-get install -y python3-serial wlr-randr >/dev/null
+sudo apt-get install -y python3-serial >/dev/null
+# wlr-randr powers the monitor off on labwc/wlroots (Pi). It's useless on GNOME
+# (Ubuntu) and may not be packaged there, so don't let its absence abort setup —
+# radar.py falls back to xset/vcgencmd, then the app's software blackout.
+sudo apt-get install -y wlr-randr >/dev/null 2>&1 || \
+  echo "   (wlr-randr unavailable — fine; display-off falls back to xset / software blackout)"
 
 if [ "$USING_USB" -eq 1 ]; then
   echo "==> Using a USB-TTL adapter ($RADAR_PORT) — skipping GPIO UART setup."
