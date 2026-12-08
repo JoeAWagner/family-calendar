@@ -233,6 +233,7 @@ function switchView(name) {
   if (name === 'week') renderWeek();
   if (name === 'list') renderList();
   if (name === 'todo') renderTodo();
+  if (name === 'oil') renderOil();
   if (name === 'doodle') fitCanvas();
 }
 
@@ -628,6 +629,84 @@ $$('#doodleTools button[data-color]').forEach((b) =>
   b.addEventListener('click', () => { color = b.dataset.color; erasing = false; }));
 $('#eraser').addEventListener('click', () => { erasing = true; });
 $('#clearDoodle').addEventListener('click', () => ctx.clearRect(0, 0, canvas.width, canvas.height));
+
+// ---- Oil tank view ---------------------------------------------------------
+function oilChart(history) {
+  const h = (history || []).slice(-60);
+  if (h.length < 2) return '<div class="empty">No history yet</div>';
+  const W = 800, H = 150, padB = 3;
+  const max = Math.max(1, ...h.map((r) => r.used_gal || 0));
+  const bw = W / h.length;
+  const bars = h.map((r, i) => {
+    const bh = ((r.used_gal || 0) / max) * (H - padB);
+    const x = i * bw;
+    const deliv = (r.added_gal || 0) > 0;
+    return `<rect class="oil-bar${deliv ? ' deliv' : ''}" x="${(x + bw * 0.14).toFixed(1)}" y="${(H - padB - bh).toFixed(1)}" width="${(bw * 0.72).toFixed(1)}" height="${Math.max(0.6, bh).toFixed(1)}" rx="1.5"/>`;
+  }).join('');
+  return `<svg class="oil-chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${bars}</svg>`;
+}
+
+function oilMarkup(d) {
+  const cap = d.capacity_gal || 275;
+  const pct = Math.max(0, Math.min(100, d.percent ?? (d.gallons / cap * 100)));
+  const toEmpty = Object.prototype.hasOwnProperty.call(d, 'days_to_empty');
+  const days = toEmpty ? d.days_to_empty : d.days_to_low;
+  const runwayLabel = toEmpty ? 'Days to empty' : 'Days to low';
+  const daysStr = (days == null || isNaN(days) || days < 0) ? '—' : Math.round(days);
+
+  let chip = '<span class="oil-chip ok">OK</span>';
+  if (!d.sensor_ok) chip = '<span class="oil-chip bad">Sensor fault</span>';
+  else if (d.filling) chip = '<span class="oil-chip fill">Delivery in progress</span>';
+  else if (d.low) chip = '<span class="oil-chip bad">Low</span>';
+
+  const tile = (label, value, sub) =>
+    `<div class="oil-tile"><div class="oil-tile-v">${value}</div><div class="oil-tile-l">${label}</div>${sub ? `<div class="oil-tile-s">${sub}</div>` : ''}</div>`;
+
+  const deliveries = (d.history || []).filter((r) => (r.added_gal || 0) > 0).slice(-3).reverse();
+  const delivHtml = deliveries.length
+    ? `<div class="oil-deliv">${deliveries.map((r) =>
+        `<span class="oil-deliv-item">🚚 ${r.date} · +${Math.round(r.added_gal)} gal</span>`).join('')}</div>`
+    : '';
+
+  return `
+    <div class="oil-top">
+      <div class="oil-gauge">
+        <div class="oil-tank${d.low ? ' low' : ''}">
+          <div class="oil-fill" style="height:${pct.toFixed(1)}%"></div>
+          <div class="oil-pct">${Math.round(pct)}<small>%</small></div>
+        </div>
+        <div class="oil-gal">${Math.round(d.gallons)} <small>/ ${Math.round(cap)} gal</small></div>
+        <div class="oil-status">${chip}</div>
+      </div>
+      <div class="oil-tiles">
+        ${tile("Today's use", `${(d.used_today_gal ?? 0).toFixed(1)}<small> gal</small>`)}
+        ${tile('Avg / day', `${(d.avg_daily_gal ?? 0).toFixed(1)}<small> gal</small>`, 'last 7 days')}
+        ${tile(runwayLabel, `${daysStr}<small> days</small>`)}
+        ${tile('Level', `${(d.level_in ?? 0).toFixed(1)}<small> in</small>`)}
+      </div>
+    </div>
+    <div class="oil-card">
+      <div class="oil-card-h">Daily use · last 60 days <span class="oil-legend"><i class="amber"></i>use <i class="green"></i>delivery</span></div>
+      ${oilChart(d.history)}
+      ${delivHtml}
+    </div>`;
+}
+
+let oilErrShown = false;
+function renderOil() {
+  const el = $('#oilBody');
+  if (!el.innerHTML) el.innerHTML = '<div class="empty">Loading tank…</div>';
+  api('/api/oil').then((d) => {
+    if (!d || d.unavailable) {
+      el.innerHTML = `<div class="oil-unavail">🛢️<div>Tank monitor unreachable</div>` +
+        `<small>${escapeHtml(d && d.host || 'oil-tank.local:8080')} — check the device is powered and on Wi-Fi</small></div>`;
+      return;
+    }
+    el.innerHTML = oilMarkup(d);
+  }).catch(() => {
+    el.innerHTML = '<div class="oil-unavail">🛢️<div>Tank monitor unreachable</div></div>';
+  });
+}
 
 // ---- Photo screensaver -----------------------------------------------------
 let idleTimer = null, ssTimer = null, photos = [], photoIdx = 0;
@@ -1272,6 +1351,7 @@ async function boot() {
   setInterval(loadPhotos, 30 * 60 * 1000);  // pick up newly-added album photos
   setInterval(checkVersion, 3 * 60 * 1000); // reload after an auto-update
   setInterval(loadBins, 20 * 60 * 1000);    // bin reminder appears/clears with the clock
+  setInterval(() => { if ($('#oil').classList.contains('active')) renderOil(); }, 60 * 1000);
   setInterval(checkBridgeHealth, 5 * 60 * 1000);
   loadRadarSettings();
   setInterval(loadRadarSettings, 5 * 60 * 1000); // pick up zone changes from other tabs

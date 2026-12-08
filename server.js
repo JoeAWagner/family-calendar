@@ -159,6 +159,66 @@ app.get('/api/config', (req, res) => {
 // Frontend polls this and reloads itself when it changes (post auto-update).
 app.get('/api/version', (req, res) => res.json({ version: VERSION }));
 
+// ---- Oil tank monitor (reads the ESP32's JSON/CSV API over the LAN) ---------
+const OIL_TANK_URL = (process.env.OIL_TANK_URL || 'http://oil-tank.local:8080').replace(/\/+$/, '');
+let oilCache = { at: 0, data: null };
+
+function parseOilCsv(text) {
+  // date,end_gal,used_gal,added_gal
+  const rows = String(text).trim().split('\n');
+  rows.shift(); // header
+  return rows.map((l) => {
+    const [date, end_gal, used_gal, added_gal] = l.split(',');
+    return { date, end_gal: +end_gal, used_gal: +used_gal, added_gal: +added_gal };
+  }).filter((r) => r.date && !Number.isNaN(r.used_gal));
+}
+
+function demoOil() {
+  const cap = 275, avg = 3.2;
+  const hist = [];
+  let end = 120;
+  for (let i = 59; i >= 0; i--) {
+    const d = new Date(); d.setDate(d.getDate() - i);
+    const date = d.toISOString().slice(0, 10);
+    let used = Math.max(0, avg + Math.sin(i / 3) * 1.4 + (Math.random() - 0.5));
+    let added = 0;
+    if (i === 34) { added = 180; end += added; used += 0; } // a delivery
+    end = Math.max(20, end - used + (added ? 0 : 0));
+    hist.push({ date, end_gal: +end.toFixed(1), used_gal: +used.toFixed(2), added_gal: added });
+  }
+  const gallons = hist[hist.length - 1].end_gal;
+  return {
+    host: OIL_TANK_URL, demo: true, status: 'OK', sensor_ok: true, low: false, filling: false,
+    percent: +(gallons / cap * 100).toFixed(1), gallons, capacity_gal: cap,
+    level_in: 18.4, avg_daily_gal: avg, used_today_gal: 2.1,
+    days_to_low: +((gallons - cap * 0.25) / avg).toFixed(1),
+    history: hist,
+  };
+}
+
+app.get('/api/oil', async (req, res) => {
+  if (DEMO) return res.json(demoOil());
+  if (Date.now() - oilCache.at < 60 * 1000 && oilCache.data) return res.json(oilCache.data);
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
+    const [apiR, csvR] = await Promise.all([
+      fetch(OIL_TANK_URL + '/api', { signal: ctrl.signal }),
+      fetch(OIL_TANK_URL + '/history.csv', { signal: ctrl.signal }).catch(() => null),
+    ]);
+    clearTimeout(timer);
+    if (!apiR.ok) throw new Error('api HTTP ' + apiR.status);
+    const data = await apiR.json();
+    data.host = OIL_TANK_URL;
+    try { data.history = csvR && csvR.ok ? parseOilCsv(await csvR.text()) : []; }
+    catch { data.history = []; }
+    oilCache = { at: Date.now(), data };
+    res.json(data);
+  } catch (e) {
+    res.json({ unavailable: true, host: OIL_TANK_URL, error: e.message });
+  }
+});
+
 // General settings, editable from the wall (persisted to settings.json).
 app.get('/api/settings', (req, res) => res.json(settings));
 app.post('/api/settings', (req, res) => {
